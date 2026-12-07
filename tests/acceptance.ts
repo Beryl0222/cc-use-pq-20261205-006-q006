@@ -63,9 +63,41 @@ try {
   const rejected=spawnSync(process.execPath,[executable,'inspect','--data',path],{encoding:'utf8'});
   assert.equal(rejected.status,1);
   assert.match(rejected.stderr,/收到冲突数据/);
+
+  // 分区路径：声标分别位于开口附近、山脊另一侧与无参考的边缘片区。
+  const {routedCapture,routedProfile,routedBeacons,routedTerrain}=await import('./routed-fixture.js');
+  const routedCalls=[
+    {start:300,position:{x:10,y:19},speed:335,seed:11},
+    {start:1800,position:{x:31,y:19},speed:354,seed:22},
+    {start:3300,position:{x:12,y:19},speed:335,seed:33},
+    {start:4800,position:{x:33,y:19},speed:354,seed:44},
+  ];
+  const routedSet={capture:routedCapture(routedCalls),profile:routedProfile(),
+    beacons:routedBeacons(),terrain:routedTerrain};
+  for(const [key,value] of Object.entries(routedSet)) {
+    writeFileSync(join(directory,'routed-'+key+'.json'),JSON.stringify(value));
+  }
+  const routedData=['--data',join(directory,'routed-capture.json')];
+  const routedProfileArg=['--profile',join(directory,'routed-profile.json')];
+  const routedBeaconArg=['--beacons',join(directory,'routed-beacons.json')];
+  const routedTerrainArg=['--terrain',join(directory,'routed-terrain.json')];
+  const audit=call('field-audit',...routedData,...routedProfileArg,...routedBeaconArg,...routedTerrainArg);
+  assert.equal(audit.verdict,'regional-proven');
+  assert.equal(audit.zones.find((z:{zone:string})=>z.zone==='fringe').status,'unreferenced');
+  // 同一声在直线模型下被判不一致，绕行模型保留双解释并列明补测。
+  const routedAnalysis=call('analyze',...routedData,...routedProfileArg,'--full');
+  const midEvent=routedAnalysis.events[2].id;
+  const trace=call('trace-path',...routedData,...routedProfileArg,...routedBeaconArg,
+    ...routedTerrainArg,'--event',midEvent,'--x','12','--y','19');
+  assert.ok(['ambiguous-routes','regional-proven'].includes(trace.verdict));
+  assert.ok(trace.explanations.some((e:{stations:{kind:string}[]})=>
+    e.stations.some((s:{kind:string})=>s.kind==='detour')));
+  assert.ok(trace.neededMeasurements.length>=1);
+
   console.log(JSON.stringify({定位候选:report.events.length,晨鸣段:report.episodes.length,
     成对证据:inspect.pairStats.measured,已核验报告:restored.entry.hash,
-    共同缺测采样:coverage.uncovered,旧报告拒绝错版:true,冲突采样拒绝:true},null,2));
+    共同缺测采样:coverage.uncovered,旧报告拒绝错版:true,冲突采样拒绝:true,
+    分区裁决:audit.verdict,绕行解释:trace.explanations.length},null,2));
 } finally {
   rmSync(directory,{recursive:true,force:true});
 }

@@ -26,6 +26,7 @@ function noise(seed:number) {
     return ((value>>>8)/0xffffff)*2-1;
   };
 }
+export {noise as sampleNoise};
 
 function signal(t:number,variant:number):number {
   if(t<0 || t>=640) return 0;
@@ -34,6 +35,7 @@ function signal(t:number,variant:number):number {
   const upper=2*Math.PI*(1100*t/rate+1.6*t*t/(rate*2));
   return scale*(Math.sin(chirp)*.75+Math.sin(upper+.25)*.19+Math.sin(2*Math.PI*768*t/rate)*.13);
 }
+export {signal as chirpSignal};
 
 type Options={
   mics?:Station[];

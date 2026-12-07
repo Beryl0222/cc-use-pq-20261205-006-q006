@@ -13,6 +13,8 @@ import { scan } from './signal/detection.js';
 import { measureDelay } from './signal/delay.js';
 import { bandDetail,detectionDetails,noiseOverview,readRange,spectrogram } from './signal/inspection.js';
 import { beaconLocalization,calibrate,calibrationOptions,readBeacons } from './survey/calibration.js';
+import { readTerrain } from './survey/terrain.js';
+import { auditPropagation,propagationOptions,traceRoutes } from './survey/routes.js';
 import { compareProfiles,readLabels,review } from './survey/review.js';
 import { dropout,pairAudit } from './survey/sensitivity.js';
 import { Archive } from './output/reports.js';
@@ -41,6 +43,8 @@ const commands={
   explain:'--data FILE --profile FILE --event ID --x METERS --y METERS',
   dropout:'--data FILE --profile FILE --event ID [--depth N]',
   'check-pairs':'--data FILE --archive DIR --key ID --event ID',
+  'field-audit':'--data FILE --profile FILE --beacons FILE --terrain FILE',
+  'trace-path':'--data FILE --profile FILE --beacons FILE --terrain FILE --event ID --x METERS --y METERS',
   save:'--data FILE --profile FILE --archive DIR --key ID',
   read:'--archive DIR --key ID [--full]',
   list:'--archive DIR',
@@ -52,7 +56,7 @@ const commands={
 const defaults={type:'string'} as const;
 const options={
   data:defaults,profile:defaults,profiles:defaults,archive:defaults,key:defaults,other:defaults,
-  event:defaults,labels:defaults,regions:defaults,beacons:defaults,reference:defaults,
+  event:defaults,labels:defaults,regions:defaults,beacons:defaults,terrain:defaults,reference:defaults,
   station:defaults,peer:defaults,start:defaults,end:defaults,length:defaults,bands:defaults,limit:defaults,
   quorum:defaults,share:defaults,low:defaults,high:defaults,x:defaults,y:defaults,depth:defaults,leave:{type:'boolean'},full:{type:'boolean'},help:{type:'boolean'},
 } as const;
@@ -138,6 +142,18 @@ export function main(args:string[]) {
     if(command==='sound-speed') return compareSoundSpeed(timeline,profile,beacons,speedOptions({}));
     if(command==='check-beacons') return beaconLocalization(timeline,profile,beacons);
     return calibrate(timeline,profile,beacons,calibrationOptions({reference:val('reference')},timeline));
+  }
+  if(command==='field-audit' || command==='trace-path') {
+    const terrain=readTerrain(jsonFile(required('terrain')));
+    const beacons=readBeacons(jsonFile(required('beacons')),timeline);
+    validateReferenceBudget(timeline,profile,beacons);
+    const audit=auditPropagation(timeline,profile,terrain,beacons,propagationOptions({}));
+    if(command==='field-audit') return audit;
+    const analysis=evaluate(timeline,profile);
+    const record=analysis.events.find(row=>row.id===required('event'));
+    expect(Boolean(record),'event','没有该事件');
+    const target=point({x:num('x'),y:num('y')},'candidate');
+    return traceRoutes(timeline,profile,terrain,target,record!.delays,audit,propagationOptions({}));
   }
   if(command==='spectrogram') {
     return spectrogram(channel(),input.rate,profile,readRange(num('start',0),num('end',input.length),input.length),
